@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Log in - AI Interviewer</title>
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <div class="navbar">
+    <div class="brand"><a href="../index.html" style="color:inherit;text-decoration:none;">AI Interviewer</a></div>
+    <div class="nav-links"><a href="signup.html">Need an account? Sign up</a></div>
+  </div>
+
+  <div class="container" style="max-width: 420px;">
+    <div class="card">
+      <h2>Log in</h2>
+
+      <label>Email</label>
+      <input type="email" id="email" placeholder="jane@example.com" />
+
+      <label>Password</label>
+      <input type="password" id="password" placeholder="Your password" />
+
+      <button id="login-btn" style="width:100%">Log in</button>
+      <div id="msg"></div>
+    </div>
+  </div>
+
+  <script src="../js/api.js"></script>
+  <script>
+    document.getElementById("login-btn").addEventListener("click", async () => {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const msg = document.getElementById("msg");
+      msg.innerHTML = "";
+
+      try {
+        const data = await apiRequest("/auth/login", {
+          method: "POST",
+          auth: false,
+          body: { email, password },
+        });
+        Auth.setToken(data.access_token);
+        window.location.href = "dashboard.html";
+      } catch (err) {
+        msg.innerHTML = `<div class="error-msg">${err.message}</div>`;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Video Interview</title>
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <div class="navbar">
+    <div class="brand"><a href="dashboard.html" style="color:inherit;text-decoration:none;">AI Interviewer</a></div>
+    <div class="nav-links">
+      <span class="token-badge" id="token-badge">-- tokens</span>
+      <a href="dashboard.html">Dashboard</a>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="setup-card" class="card">
+      <h2>🎥 AI video interview</h2>
+      <p class="subtitle">
+        Costs 2 tokens per question - 5 questions per session. Video is recorded
+        and transcribed live in your browser using the free Web Speech API - no
+        audio is uploaded anywhere, only the transcript text is sent to the server.
+      </p>
+      <p class="subtitle" id="support-warning"></p>
+
+      <label>Target role</label>
+      <input type="text" id="role_target" placeholder="e.g. Frontend Developer" />
+
+      <button id="start-btn">Start interview</button>
+      <div id="setup-msg"></div>
+    </div>
+
+    <div id="interview-card" class="card hidden">
+      <div class="progress-bar"><div class="fill" id="progress-fill" style="width:0%"></div></div>
+
+      <video id="preview" autoplay muted playsinline></video>
+
+      <div id="current-question" class="qa-block" style="margin-top:16px;"></div>
+
+      <div id="controls">
+        <label>Live transcript (auto-filled as you speak, editable)</label>
+        <textarea id="transcript-input" placeholder="Recording will transcribe here..."></textarea>
+        <button id="record-btn">🔴 Start recording</button>
+        <button id="submit-answer-btn" class="secondary" disabled>Submit answer</button>
+      </div>
+
+      <div id="past-transcript"></div>
+
+      <div id="result-area" class="hidden">
+        <h3>Interview complete 🎉</h3>
+        <p id="final-score-text"></p>
+        <a href="dashboard.html"><button class="secondary">Back to dashboard</button></a>
+      </div>
+      <div id="answer-msg"></div>
+    </div>
+  </div>
+
+  <script src="../js/api.js"></script>
+  <script>
+    Auth.requireLogin();
+    refreshTokenBadge();
+
+    let interviewId = null;
+    let questionCount = 0;
+    const MAX_QUESTIONS = 5;
+    let mediaStream = null;
+    let mediaRecorder = null;
+    let recognition = null;
+    let recognizing = false;
+
+    // Feature detection - Web Speech API is Chrome/Edge only (free, built-in, no key needed)
+    const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) {
+      document.getElementById("support-warning").innerHTML =
+        `<span style="color:var(--warning)">Live speech-to-text needs Chrome or Edge. ` +
+        `You can still record video and type your answer manually below.</span>`;
+    }
+
+    async function setupCamera() {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      document.getElementById("preview").srcObject = mediaStream;
+    }
+
+    document.getElementById("start-btn").addEventListener("click", async () => {
+      const role_target = document.getElementById("role_target").value.trim();
+      const msg = document.getElementById("setup-msg");
+      if (!role_target) {
+        msg.innerHTML = `<div class="error-msg">Please enter a target role.</div>`;
+        return;
+      }
+      try {
+        await setupCamera();
+      } catch (err) {
+        msg.innerHTML = `<div class="error-msg">Camera/mic access denied or unavailable: ${err.message}</div>`;
+        return;
+      }
+      try {
+        const data = await apiRequest("/interview/start", {
+          method: "POST",
+          body: { type: "video", role_target },
+        });
+        interviewId = data.interview_id;
+        questionCount = 1;
+        document.getElementById("setup-card").classList.add("hidden");
+        document.getElementById("interview-card").classList.remove("hidden");
+        renderQuestion(data.question);
+        refreshTokenBadge();
+      } catch (err) {
+        msg.innerHTML = `<div class="error-msg">${err.message}</div>`;
+      }
+    });
+
+    function renderQuestion(question) {
+      document.getElementById("current-question").innerHTML = `<div class="question">Q${questionCount}: ${question}</div>`;
+      document.getElementById("progress-fill").style.width = `${((questionCount - 1) / MAX_QUESTIONS) * 100}%`;
+      document.getElementById("transcript-input").value = "";
+      document.getElementById("submit-answer-btn").disabled = true;
+      document.getElementById("record-btn").textContent = "🔴 Start recording";
+      document.getElementById("record-btn").disabled = false;
+    }
+
+    document.getElementById("record-btn").addEventListener("click", () => {
+      if (!recognizing) {
+        startRecording();
+      } else {
+        stopRecording();
+      }
+    });
+
+    function startRecording() {
+      recognizing = true;
+      document.getElementById("record-btn").textContent = "⏹ Stop recording";
+
+      // Video recording (kept locally for candidate's own review; never uploaded)
+      const chunks = [];
+      mediaRecorder = new MediaRecorder(mediaStream);
+      mediaRecorder.ondataavailable = (e) => chunks.push(e.data);
+      mediaRecorder.start();
+
+      // Free browser speech-to-text
+      if (SpeechRecognitionCtor) {
+        recognition = new SpeechRecognitionCtor();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = "en-US";
+
+        let finalTranscript = document.getElementById("transcript-input").value;
+        recognition.onresult = (event) => {
+          let interim = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const t = event.results[i][0].transcript;
+            if (event.results[i].isFinal) finalTranscript += t + " ";
+            else interim += t;
+          }
+          document.getElementById("transcript-input").value = (finalTranscript + interim).trim();
+        };
+        recognition.onerror = () => {};
+        recognition.start();
+      }
+    }
+
+    function stopRecording() {
+      recognizing = false;
+      document.getElementById("record-btn").textContent = "🔴 Start recording";
+      document.getElementById("record-btn").disabled = true;
+      if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+      if (recognition) recognition.stop();
+      document.getElementById("submit-answer-btn").disabled = false;
+    }
+
+    document.getElementById("submit-answer-btn").addEventListener("click", async () => {
+      const answer = document.getElementById("transcript-input").value.trim();
+      const msg = document.getElementById("answer-msg");
+      msg.innerHTML = "";
+      if (!answer) {
+        msg.innerHTML = `<div class="error-msg">No transcript captured - please type your answer or re-record.</div>`;
+        return;
+      }
+      document.getElementById("submit-answer-btn").disabled = true;
+
+      try {
+        const data = await apiRequest("/interview/answer", {
+          method: "POST",
+          body: { interview_id: interviewId, answer },
+        });
+        refreshTokenBadge();
+
+        const fb = data.turn_feedback;
+        const block = document.createElement("div");
+        block.className = "qa-block";
+        block.innerHTML = `
+          <div class="question">Q${questionCount}: ${document.getElementById("current-question").textContent.replace(/^Q\d+:\s*/, "")}</div>
+          <div class="answer">"${answer}"</div>
+          <div class="score">Score: ${fb.score}/10</div>
+          <ul class="score-notes">${fb.notes.map((n) => `<li>${n}</li>`).join("")}</ul>
+        `;
+        document.getElementById("past-transcript").prepend(block);
+
+        if (data.status === "completed") {
+          document.getElementById("controls").classList.add("hidden");
+          document.getElementById("current-question").classList.add("hidden");
+          document.getElementById("result-area").classList.remove("hidden");
+          document.getElementById("progress-fill").style.width = "100%";
+          document.getElementById("final-score-text").textContent = `Final score: ${data.final_score} / 10`;
+          if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
+        } else {
+          questionCount++;
+          renderQuestion(data.question);
+        }
+      } catch (err) {
+        msg.innerHTML = `<div class="error-msg">${err.message}</div>`;
+        document.getElementById("submit-answer-btn").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

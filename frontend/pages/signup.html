@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sign up - AI Interviewer</title>
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <div class="navbar">
+    <div class="brand"><a href="../index.html" style="color:inherit;text-decoration:none;">AI Interviewer</a></div>
+    <div class="nav-links"><a href="login.html">Already have an account? Log in</a></div>
+  </div>
+
+  <div class="container" style="max-width: 420px;">
+    <div class="card">
+      <h2>Create your account</h2>
+      <p class="subtitle">Start with 50 free tokens - no card required.</p>
+
+      <label>Full name</label>
+      <input type="text" id="full_name" placeholder="Jane Doe" />
+
+      <label>Email</label>
+      <input type="email" id="email" placeholder="jane@example.com" />
+
+      <label>Password</label>
+      <input type="password" id="password" placeholder="At least 6 characters" />
+
+      <button id="signup-btn" style="width:100%">Sign up</button>
+      <div id="msg"></div>
+    </div>
+  </div>
+
+ <script src="../js/api.js"></script>
+<script>
+  const signupButton = document.getElementById("signup-btn");
+  const msg = document.getElementById("msg");
+
+  signupButton.addEventListener("click", async () => {
+    const full_name = document.getElementById("full_name").value.trim();
+    const email = document.getElementById("email").value.trim().toLowerCase();
+    const password = document.getElementById("password").value;
+
+    msg.innerHTML = "";
+
+    if (!full_name || !email || !password) {
+      msg.innerHTML = '<div class="error-msg">Please fill in all fields.</div>';
+      return;
+    }
+
+    if (password.length < 6) {
+      msg.innerHTML = '<div class="error-msg">Password must be at least 6 characters.</div>';
+      return;
+    }
+
+    signupButton.disabled = true;
+    signupButton.textContent = "Creating account...";
+
+    try {
+      await apiRequest("/auth/signup", {
+        method: "POST",
+        auth: false,
+        body: { full_name, email, password },
+      });
+
+      const loginData = await apiRequest("/auth/login", {
+        method: "POST",
+        auth: false,
+        body: { email, password },
+      });
+
+      Auth.setToken(loginData.access_token);
+      window.location.replace("dashboard.html");
+    } catch (err) {
+      msg.innerHTML =
+        `<div class="error-msg">${err.message || "Signup failed."}</div>`;
+      signupButton.disabled = false;
+      signupButton.textContent = "Sign up";
+    }
+  });
+</script>
+</body>
+</html>

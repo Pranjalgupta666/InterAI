@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Chat Interview</title>
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <div class="navbar">
+    <div class="brand"><a href="dashboard.html" style="color:inherit;text-decoration:none;">AI Interviewer</a></div>
+    <div class="nav-links">
+      <span class="token-badge" id="token-badge">-- tokens</span>
+      <a href="dashboard.html">Dashboard</a>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="setup-card" class="card">
+      <h2>💬 AI chat interview</h2>
+      <p class="subtitle">Costs 2 tokens per question - 5 questions per session.</p>
+
+      <label>Target role</label>
+      <input type="text" id="role_target" placeholder="e.g. Backend Developer" />
+
+      <button id="start-btn">Start interview</button>
+      <div id="setup-msg"></div>
+    </div>
+
+    <div id="interview-card" class="card hidden">
+      <div class="progress-bar"><div class="fill" id="progress-fill" style="width:0%"></div></div>
+      <div id="transcript"></div>
+
+      <div id="answer-area">
+        <label>Your answer</label>
+        <textarea id="answer-input" placeholder="Type your answer here..."></textarea>
+        <button id="submit-answer-btn">Submit answer</button>
+      </div>
+
+      <div id="result-area" class="hidden">
+        <h3>Interview complete 🎉</h3>
+        <p id="final-score-text"></p>
+        <a href="dashboard.html"><button class="secondary">Back to dashboard</button></a>
+      </div>
+      <div id="answer-msg"></div>
+    </div>
+  </div>
+
+  <script src="../js/api.js"></script>
+  <script>
+    Auth.requireLogin();
+    refreshTokenBadge();
+
+    let interviewId = null;
+    let questionCount = 0;
+    const MAX_QUESTIONS = 5;
+
+    document.getElementById("start-btn").addEventListener("click", async () => {
+      const role_target = document.getElementById("role_target").value.trim();
+      const msg = document.getElementById("setup-msg");
+      if (!role_target) {
+        msg.innerHTML = `<div class="error-msg">Please enter a target role.</div>`;
+        return;
+      }
+      try {
+        const data = await apiRequest("/interview/start", {
+          method: "POST",
+          body: { type: "chat", role_target },
+        });
+        interviewId = data.interview_id;
+        questionCount = 1;
+        document.getElementById("setup-card").classList.add("hidden");
+        document.getElementById("interview-card").classList.remove("hidden");
+        renderQuestion(data.question);
+        refreshTokenBadge();
+      } catch (err) {
+        msg.innerHTML = `<div class="error-msg">${err.message}</div>`;
+      }
+    });
+
+    function renderQuestion(question) {
+      const block = document.createElement("div");
+      block.className = "qa-block";
+      block.id = "current-block";
+      block.innerHTML = `<div class="question">Q${questionCount}: ${question}</div>`;
+      document.getElementById("transcript").appendChild(block);
+      document.getElementById("progress-fill").style.width = `${((questionCount - 1) / MAX_QUESTIONS) * 100}%`;
+      document.getElementById("answer-input").value = "";
+      document.getElementById("answer-input").focus();
+    }
+
+    document.getElementById("submit-answer-btn").addEventListener("click", async () => {
+      const answer = document.getElementById("answer-input").value.trim();
+      const msg = document.getElementById("answer-msg");
+      msg.innerHTML = "";
+      if (!answer) {
+        msg.innerHTML = `<div class="error-msg">Please write an answer.</div>`;
+        return;
+      }
+      document.getElementById("submit-answer-btn").disabled = true;
+
+      try {
+        const data = await apiRequest("/interview/answer", {
+          method: "POST",
+          body: { interview_id: interviewId, answer },
+        });
+        refreshTokenBadge();
+
+        const currentBlock = document.getElementById("current-block");
+        currentBlock.removeAttribute("id");
+        const fb = data.turn_feedback;
+        currentBlock.innerHTML += `
+          <div class="answer">"${answer}"</div>
+          <div class="score">Score: ${fb.score}/10</div>
+          <ul class="score-notes">${fb.notes.map((n) => `<li>${n}</li>`).join("")}</ul>
+        `;
+
+        if (data.status === "completed") {
+          document.getElementById("answer-area").classList.add("hidden");
+          document.getElementById("result-area").classList.remove("hidden");
+          document.getElementById("progress-fill").style.width = "100%";
+          document.getElementById("final-score-text").textContent =
+            `Final score: ${data.final_score} / 10`;
+        } else {
+          questionCount++;
+          renderQuestion(data.question);
+        }
+      } catch (err) {
+        msg.innerHTML = `<div class="error-msg">${err.message}</div>`;
+      } finally {
+        document.getElementById("submit-answer-btn").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

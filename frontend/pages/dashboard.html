@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dashboard - AI Interviewer</title>
+<link rel="stylesheet" href="../css/style.css" />
+</head>
+<body>
+  <div class="navbar">
+    <div class="brand">AI Interviewer</div>
+    <div class="nav-links">
+      <span id="user-name"></span>
+      <span class="token-badge" id="token-badge">-- tokens</span>
+      <a href="#" id="refill-link">+ get tokens</a>
+      <a href="#" id="logout-link">Log out</a>
+    </div>
+  </div>
+
+  <div class="container">
+    <h1>What would you like to do?</h1>
+    <p class="subtitle">Each AI action costs a small number of tokens - shown on each card.</p>
+
+    <div class="feature-grid">
+      <a class="feature-card" href="chat-interview.html">
+        <div class="icon">💬</div>
+        <h3>AI chat interview</h3>
+        <p>Answer role-specific questions in a text chat, get instant feedback.</p>
+        <span class="badge cost">2 tokens / question</span>
+      </a>
+      <a class="feature-card" href="video-interview.html">
+        <div class="icon">🎥</div>
+        <h3>AI video interview</h3>
+        <p>Record yourself answering; your browser transcribes for free.</p>
+        <span class="badge cost">2 tokens / question</span>
+      </a>
+      <a class="feature-card" href="resume-generator.html">
+        <div class="icon">📄</div>
+        <h3>Resume generator</h3>
+        <p>Build a downloadable PDF resume from structured info.</p>
+        <span class="badge cost">5 tokens</span>
+      </a>
+      <a class="feature-card" href="resume-analyzer.html">
+        <div class="icon">🔍</div>
+        <h3>Resume analyzer</h3>
+        <p>Upload your resume, paste a job description, see your match score.</p>
+        <span class="badge cost">5 tokens</span>
+      </a>
+    </div>
+
+    <div class="card" style="margin-top: 30px;">
+      <h3>Recent interviews</h3>
+      <div id="interview-list">Loading...</div>
+    </div>
+  </div>
+
+  <script src="../js/api.js"></script>
+  <script>
+    Auth.requireLogin();
+
+    (async () => {
+      try {
+        const user = await apiRequest("/auth/me");
+        document.getElementById("user-name").textContent = `Hi, ${user.full_name || user.email}`;
+      } catch {
+        Auth.logout();
+      }
+      refreshTokenBadge();
+
+      try {
+        const interviews = await apiRequest("/interview");
+        const listEl = document.getElementById("interview-list");
+        if (!interviews.length) {
+          listEl.innerHTML = `<p class="subtitle">No interviews yet - start one above!</p>`;
+        } else {
+          listEl.innerHTML = interviews
+            .slice(0, 5)
+            .map(
+              (iv) => `
+              <div class="qa-block">
+                <div class="question">${iv.type === "chat" ? "💬" : "🎥"} ${iv.role_target || "General"} - ${iv.status}</div>
+                <div class="answer">${new Date(iv.created_at).toLocaleString()}</div>
+                ${iv.final_score !== null ? `<div class="score">Score: ${iv.final_score}/10</div>` : ""}
+              </div>`
+            )
+            .join("");
+        }
+      } catch (err) {
+        document.getElementById("interview-list").innerHTML = `<div class="error-msg">${err.message}</div>`;
+      }
+    })();
+
+    document.getElementById("logout-link").addEventListener("click", (e) => {
+      e.preventDefault();
+      apiRequest("/auth/logout", { method: "POST" }).finally(() => Auth.logout());
+    });
+
+    document.getElementById("refill-link").addEventListener("click", async (e) => {
+      e.preventDefault();
+      try {
+        await apiRequest("/tokens/refill", { method: "POST" });
+        refreshTokenBadge();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  </script>
+</body>
+</html>
